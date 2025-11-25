@@ -1,0 +1,126 @@
+###############################################################################
+# OWASP Mutillidae II Docker-ით – სრული ინსტალაცია ნულიდან (Ubuntu 22.04/24.04)
+# გაშვების შემდეგ იმუშავებს:  http://SERVER-IP:8080
+###############################################################################
+
+set -e  # შეცდომაზე გაჩერდეს სქრიპტი
+
+########################################
+# 1. სისტემის განახლება და საჭირო პაკეტები
+########################################
+apt update
+apt install -y ca-certificates curl gnupg lsb-release
+
+########################################
+# 2. Docker-ის ოფიციალური რეპოზიტორია
+########################################
+mkdir -m 0755 -p /etc/apt/keyrings
+
+curl -fsSL https://download.docker.com/linux/ubuntu/gpg \
+  | gpg --dearmor -o /etc/apt/keyrings/docker.gpg
+
+echo \
+  "deb [arch=$(dpkg --print-architecture) \
+  signed-by=/etc/apt/keyrings/docker.gpg] \
+  https://download.docker.com/linux/ubuntu \
+  $(lsb_release -cs) stable" \
+  > /etc/apt/sources.list.d/docker.list
+
+apt update
+
+########################################
+# 3. Docker Engine + docker compose plugin
+########################################
+apt install -y \
+  docker-ce \
+  docker-ce-cli \
+  containerd.io \
+  docker-buildx-plugin \
+  docker-compose-plugin
+
+# ვარწმუნდებით, რომ docker გაშვებულია
+systemctl enable --now docker
+
+########################################
+# 4. Mutillidae-ს სამუშაო დირექტორია
+########################################
+mkdir -p /opt/mutillidae
+cd /opt/mutillidae
+
+########################################
+# 5. docker-compose.yml – გამარტივებული, LAN-იდან ხელმისაწვდომი
+########################################
+cat << 'EOF' > docker-compose.yml
+version: "3.8"
+
+services:
+  # მთავარი ვებ აპლიკაცია (Mutillidae)
+  www:
+    image: webpwnized/mutillidae:www
+    container_name: mutillidae-www
+    restart: unless-stopped
+    ports:
+      - "8080:80"   # http://SERVER-IP:8080
+      - "8443:443"  # სურვილისამებრ HTTPS
+    depends_on:
+      - database
+      - ldap
+
+  # MySQL/MariaDB მონაცემთა ბაზა Mutillidae-სთვის
+  database:
+    image: webpwnized/mutillidae:database
+    container_name: mutillidae-db
+    restart: unless-stopped
+
+  # phpMyAdmin-ზე მსგავსი ინტერფეისი (database_admin) – სურვილისამებრ
+  database_admin:
+    image: webpwnized/mutillidae:database_admin
+    container_name: mutillidae-db-admin
+    restart: unless-stopped
+    ports:
+      - "8081:80"   # http://SERVER-IP:8081 – DB admin ინტერფეისი
+    depends_on:
+      - database
+
+  # LDAP სერვერი (საჭიროა Mutillidae-ს ზოგიერთი ფუნქციონალისთვის)
+  ldap:
+    image: webpwnized/mutillidae:ldap
+    container_name: mutillidae-ldap
+    restart: unless-stopped
+    ports:
+      - "389:389"
+      - "636:636"
+
+  # LDAP-ს ვებ-ადმინ პანელი – სურვილისამებრ
+  ldap_admin:
+    image: webpwnized/mutillidae:ldap_admin
+    container_name: mutillidae-ldap-admin
+    restart: unless-stopped
+    ports:
+      - "8082:80"   # http://SERVER-IP:8082 – LDAP admin ინტერფეისი
+    depends_on:
+      - ldap
+EOF
+
+########################################
+# 6. კონტეინერების გაშვება
+########################################
+docker compose up -d
+
+echo
+echo "==============================================="
+echo " Mutillidae კონტეინერები გაეშვა."
+echo " დაადასტურე docker ps-ით:"
+docker ps
+echo
+echo " ვებ ინტერფეისი:"
+echo "   http://SERVER-IP:8080"
+echo " (სერვერის IP ჩაანაცვლე შენი Ubuntu ჰოსტის IPv4-ით)"
+echo
+echo "პირველ გახსნისას თუ DB შეცდომა გამოიტანა,"
+echo "ზედა ლინკზე 'setup/reset the DB' დააჭირე."
+echo
+echo "დეფაულტ ტესტ-ანგარიში Mutillidae-ში ხშირად გამოიყენება:"
+echo "   Username: admin"
+echo "   Password: adminpass"
+echo "==============================================="
